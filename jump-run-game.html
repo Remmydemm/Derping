@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jump & Run Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+            overflow: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            width: 800px;
+            height: 400px;
+            background: linear-gradient(to bottom, #87CEEB 0%, #F0E68C 70%, #DEB887 100%);
+            border: 4px solid #333;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        .ground {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 100px;
+            background: repeating-linear-gradient(
+                90deg,
+                #8B7355 0px,
+                #8B7355 40px,
+                #A0826D 40px,
+                #A0826D 80px
+            );
+            border-top: 3px solid #654321;
+        }
+
+        .player {
+            position: absolute;
+            bottom: 100px;
+            left: 50px;
+            font-size: 60px;
+            transition: bottom 0.05s;
+            z-index: 10;
+        }
+
+        .obstacle {
+            position: absolute;
+            bottom: 100px;
+            font-size: 60px;
+            animation: slideLeft 2s linear infinite;
+        }
+
+        @keyframes slideLeft {
+            from {
+                right: -100px;
+            }
+            to {
+                right: 900px;
+            }
+        }
+
+        .score {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+            text-shadow: 2px 2px 4px rgba(255, 255, 255, 0.8);
+            z-index: 20;
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 40px 60px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+            z-index: 100;
+        }
+
+        .game-over h2 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            color: #ff4444;
+        }
+
+        .game-over p {
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        .game-over button {
+            font-size: 20px;
+            padding: 15px 40px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .game-over button:hover {
+            background: #45a049;
+        }
+
+        .instructions {
+            position: absolute;
+            top: 20px;
+            left: 30px;
+            font-size: 18px;
+            color: #333;
+            text-shadow: 1px 1px 2px rgba(255, 255, 255, 0.8);
+            z-index: 20;
+        }
+
+        .high-score {
+            position: absolute;
+            top: 50px;
+            right: 30px;
+            font-size: 18px;
+            color: #555;
+            text-shadow: 1px 1px 2px rgba(255, 255, 255, 0.8);
+            z-index: 20;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="ground"></div>
+        <div class="player" id="player">🦖</div>
+        <div class="score" id="score">Score: 0</div>
+        <div class="high-score" id="highScore">High Score: 0</div>
+        <div class="instructions">Press SPACE or ↑ to Jump</div>
+
+        <div class="game-over" id="gameOver">
+            <h2>Game Over!</h2>
+            <p id="finalScore">Score: 0</p>
+            <button onclick="restartGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        // ========================================
+        // CUSTOMIZE YOUR GAME SYMBOLS HERE! 🎮
+        // ========================================
+        const PLAYER_SYMBOL = '🦖';  // Change this to your preferred character
+        const OBSTACLE_SYMBOLS = ['🌵', '🪨', '🦴'];  // Add more obstacles if you want
+
+        // Game configuration
+        const JUMP_HEIGHT = 150;
+        const JUMP_DURATION = 500;
+        const OBSTACLE_SPAWN_INTERVAL = 2000;
+        const OBSTACLE_SPEED = 2;
+        const SCORE_INCREMENT = 10;
+
+        // Game state
+        let isJumping = false;
+        let isGameOver = false;
+        let score = 0;
+        let highScore = localStorage.getItem('highScore') || 0;
+        let obstacleInterval;
+        let scoreInterval;
+        let gameLoopInterval;
+        let obstacles = [];
+
+        // DOM elements
+        const player = document.getElementById('player');
+        const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('highScore');
+        const gameOverElement = document.getElementById('gameOver');
+        const finalScoreElement = document.getElementById('finalScore');
+
+        // Set player symbol
+        player.textContent = PLAYER_SYMBOL;
+        highScoreElement.textContent = `High Score: ${highScore}`;
+
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+                if (!isGameOver) {
+                    jump();
+                }
+            }
+        });
+
+        // Mobile touch support
+        document.querySelector('.game-container').addEventListener('click', () => {
+            if (!isGameOver) {
+                jump();
+            }
+        });
+
+        function jump() {
+            if (isJumping) return;
+
+            isJumping = true;
+            let position = 100;
+            const jumpUpInterval = setInterval(() => {
+                if (position >= 100 + JUMP_HEIGHT) {
+                    clearInterval(jumpUpInterval);
+
+                    // Fall down
+                    const fallDownInterval = setInterval(() => {
+                        if (position <= 100) {
+                            clearInterval(fallDownInterval);
+                            position = 100;
+                            isJumping = false;
+                            player.style.bottom = position + 'px';
+                        } else {
+                            position -= 5;
+                            player.style.bottom = position + 'px';
+                        }
+                    }, 20);
+                } else {
+                    position += 5;
+                    player.style.bottom = position + 'px';
+                }
+            }, 20);
+        }
+
+        function createObstacle() {
+            if (isGameOver) return;
+
+            const obstacle = document.createElement('div');
+            obstacle.className = 'obstacle';
+            const randomObstacle = OBSTACLE_SYMBOLS[Math.floor(Math.random() * OBSTACLE_SYMBOLS.length)];
+            obstacle.textContent = randomObstacle;
+            obstacle.style.right = '-100px';
+
+            document.querySelector('.game-container').appendChild(obstacle);
+            obstacles.push({
+                element: obstacle,
+                position: -100
+            });
+        }
+
+        function updateObstacles() {
+            obstacles.forEach((obs, index) => {
+                obs.position += 4;
+                obs.element.style.right = obs.position + 'px';
+
+                // Remove obstacle if it's off screen
+                if (obs.position > 900) {
+                    obs.element.remove();
+                    obstacles.splice(index, 1);
+                }
+            });
+        }
+
+        function checkCollision() {
+            const playerRect = player.getBoundingClientRect();
+
+            obstacles.forEach(obs => {
+                const obstacleRect = obs.element.getBoundingClientRect();
+
+                if (
+                    playerRect.left < obstacleRect.right &&
+                    playerRect.right > obstacleRect.left &&
+                    playerRect.bottom > obstacleRect.top &&
+                    playerRect.top < obstacleRect.bottom
+                ) {
+                    endGame();
+                }
+            });
+        }
+
+        function updateScore() {
+            if (!isGameOver) {
+                score += 1;
+                scoreElement.textContent = `Score: ${score}`;
+            }
+        }
+
+        function endGame() {
+            isGameOver = true;
+            clearInterval(obstacleInterval);
+            clearInterval(scoreInterval);
+            clearInterval(gameLoopInterval);
+
+            finalScoreElement.textContent = `Score: ${score}`;
+            gameOverElement.style.display = 'block';
+
+            // Update high score
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('highScore', highScore);
+                highScoreElement.textContent = `High Score: ${highScore}`;
+            }
+
+            // Stop all obstacles
+            obstacles.forEach(obs => {
+                obs.element.style.animationPlayState = 'paused';
+            });
+        }
+
+        function restartGame() {
+            isGameOver = false;
+            score = 0;
+            scoreElement.textContent = 'Score: 0';
+            gameOverElement.style.display = 'none';
+            player.style.bottom = '100px';
+
+            // Remove all obstacles
+            obstacles.forEach(obs => obs.element.remove());
+            obstacles = [];
+
+            // Restart game loops
+            startGame();
+        }
+
+        function startGame() {
+            // Create obstacles periodically
+            obstacleInterval = setInterval(createObstacle, OBSTACLE_SPAWN_INTERVAL);
+
+            // Update score periodically
+            scoreInterval = setInterval(updateScore, 100);
+
+            // Main game loop
+            gameLoopInterval = setInterval(() => {
+                updateObstacles();
+                checkCollision();
+            }, 20);
+        }
+
+        // Start the game
+        startGame();
+    </script>
+</body>
+</html>
